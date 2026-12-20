@@ -46,7 +46,9 @@ class HomeAssistantREST:
         try:
             if not self._check(r):
                 return None
-            return r.json()["service_response"][entity]["forecast"]
+            # parse straight from the socket: r.json() first reads the whole body (~15 KB, growing
+            # buffers) and with a fragmented heap that failed (MemoryError, 2026-12-20)
+            return json.load(r.raw)["service_response"][entity]["forecast"]
         finally:
             r.close()
 
@@ -62,7 +64,7 @@ class HomeAssistantREST:
                     state = self._fetch(e)
                     if state is not None:
                         self.on_state(e, state)
-                except (OSError, ValueError, KeyError) as ex:
+                except (OSError, ValueError, KeyError, MemoryError) as ex:  # MemoryError: next round
                     print("ha rest:", e, repr(ex))
                     ok = False
                     break

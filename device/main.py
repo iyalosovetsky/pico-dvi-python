@@ -138,7 +138,11 @@ async def weather_task(ha):
                     ui.set_weather(weather.icon_for(st["state"], night),
                                    st["attributes"].get("temperature"))
                 next_fetch = time.ticks_add(time.ticks_ms(), config.WEATHER_REFRESH_S * 1000)
-            except (OSError, ValueError, KeyError) as e:
+            except (OSError, ValueError, KeyError, MemoryError) as e:
+                # MemoryError: the forecast did not fit the fragmented heap (2026-12-20 it rebooted
+                # the dashboard) -- free what we can and try again in a minute
+                hourly = None
+                gc.collect()
                 print("weather:", repr(e))
                 next_fetch = time.ticks_add(time.ticks_ms(), 60 * 1000)
         if state["synced"] and hourly is not None:
