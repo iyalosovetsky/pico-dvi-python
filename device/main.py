@@ -1,6 +1,7 @@
 # Home dashboard on Waveshare PICO-DVI-LCD: clock + Home Assistant tiles
 # (REST API if secrets.HA_TOKEN is set, otherwise MQTT statestream).
 import asyncio
+import framebuf
 import gc
 import sys
 import time
@@ -8,6 +9,7 @@ import time
 sys.path.append("/lib")
 
 from display import Display  # starts DVI first: it rescales the Wi-Fi SPI clock
+import picodvi
 
 d = Display()
 
@@ -150,6 +152,10 @@ async def main():
                 config.BATTERY_STATE, config.LOAD_POWER, config.GRID,
                 config.PV_POWER, config.PV_TODAY)
     tasks = [clock_task(), network_task(), anim_task(), ota.serve()]
+    if getattr(secrets, "KIRA_BRIDGE", None) and picodvi.FORMAT == framebuf.RGB565:
+        # picture from Kira's screen in the right slot (house-voice bridge)
+        from kira import KiraPicture
+        tasks.append(KiraPicture(ui.PIC_W, ui.PIC_H, ui.PIC_R, (14, 17, 22), ui.set_picture).run())
     if getattr(secrets, "HA_TOKEN", None):
         # REST API with a long-lived token: works without any HA configuration
         from ha_rest import HomeAssistantREST

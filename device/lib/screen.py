@@ -50,6 +50,8 @@ class Dashboard:
         self._solar = None  # (watts, today kWh) while the panels generate, else None
         self._right = None  # what the right slot shows now (key), see _right_mode()
         self._anim_right = config.ANIM_RIGHT
+        self._pic = None  # picture from Kira's screen for the right slot (framebuf, see kira.py)
+        self._pic_n = 0  # bumped on every new picture, part of the right slot key
 
         self.PAL_SKY = make_palette(rgb, ((20, 24, 70), (64, 40, 160), (190, 70, 200),
                                           (255, 140, 120), (80, 200, 255), (30, 90, 200)))
@@ -146,9 +148,22 @@ class Dashboard:
         elif self._solar is not None or watts >= config.PV_SHOW_W:
             self._solar = (watts, today_kwh)
 
+    # the right slot's picture area (animations use the same box and corner radius)
+    PIC_W, PIC_H, PIC_R = SIDE_W - 8, 96, 14
+
+    def set_picture(self, fb):
+        """Picture shown on Kira's screen (PIC_W x PIC_H framebuf, corners already
+        rounded on the BG colour), or None. Replaces the animation; alternates with
+        the warning / solar tile."""
+        self._pic = fb
+        self._pic_n += 1
+
     def _right_mode(self, t_ms):
-        """Key of what the right slot should show: warning and solar alternate."""
+        """Key of what the right slot should show: warning, solar and Kira's
+        picture alternate."""
         items = []
+        if self._pic is not None:
+            items.append(("pic", self._pic_n))
         w = self._warn
         if w:
             items.append(("warn", w["icon"], w["title"], w["detail"], w["when"]))
@@ -169,7 +184,9 @@ class Dashboard:
         x0 = d.w - self.SIDE_W
         cx = x0 + self.SIDE_W // 2
         d.fill_rect(x0, 38, self.SIDE_W, 104, self.BG)
-        if mode[0] == "warn":
+        if mode[0] == "pic":
+            d.fb.blit(self._pic, x0 + 4, 40)
+        elif mode[0] == "warn":
             _, icon, title, detail, when = mode
             d.image("wx/%s_44.pim" % icon, cx - 22, 40)
             d.text("ui16", title, cx, 86, self.AMBER, self.BG, "c")

@@ -9,6 +9,7 @@
 #   ./ota.sh all        assets + code: mkassets, romfs upload, then push
 #   ./ota.sh info       files on the device, free RAM / flash
 #   ./ota.sh reset      reboot the device
+#   ./ota.sh shot [F]   screenshot of the real screen to F (PNG, 800x480)
 #   ./ota.sh put LOCAL REMOTE   upload one file, e.g. ./ota.sh put secrets.py /secrets.py
 #
 # The MicroPython firmware (.uf2) still has to be flashed over USB.
@@ -38,6 +39,7 @@ case "$cmd" in
     all)    python3 tools/mkassets.py && ota romfs && wait_online && ota push ;;
     info)   ota info ;;
     reset)  ota reset ;;
+    shot)   ota shot "${2:-shot.png}" ;;
     put)    shift; ota put "$@" ;;
     *)      sed -n '2,15p' "$0"; exit 1 ;;
 esac

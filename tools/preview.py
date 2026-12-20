@@ -3,6 +3,8 @@
 
 Usage: tools/preview.py [out.png] [--scale N]
 Shows: clock 14:37:24 on 2026-10-17, battery 76 %, discharging 1840 W, load 612 W, no grid.
+--kira <image>: that image in the right slot, as the picture from Kira's screen
+(scaled and rounded like the bridge does it, house-voice bridge/screen.py).
 """
 import os
 import sys
@@ -39,6 +41,28 @@ def to_png(path, scale):
     img.save(path)
 
 
+def kira_tile(path, ui):
+    """The picture as bridge/screen.py serves it: fitted, rounded corners on BG."""
+    from PIL import ImageDraw
+    import framebuf
+    w, h, r = ui.PIC_W, ui.PIC_H, ui.PIC_R
+    img = Image.open(path).convert("RGB")
+    img = img.resize((240, 280), Image.LANCZOS)  # what Kira's screen shows
+    k = min(w / 240, h / 280)
+    iw, ih = round(240 * k), round(280 * k)
+    img = img.resize((iw, ih), Image.LANCZOS)
+    m = Image.new("L", (iw * 4, ih * 4), 0)
+    ImageDraw.Draw(m).rounded_rectangle((0, 0, iw * 4 - 1, ih * 4 - 1), radius=r * 4, fill=255)
+    m = m.resize((iw, ih), Image.LANCZOS)
+    out = Image.new("RGB", (w, h), (14, 17, 22))
+    out.paste(img, ((w - iw) // 2, (h - ih) // 2), m)
+    buf = bytearray(w * h * 2)
+    for i, (rr, gg, bb) in enumerate(out.getdata()):
+        v = ((rr >> 3) << 11) | ((gg >> 2) << 5) | (bb >> 3)
+        buf[2 * i], buf[2 * i + 1] = v & 0xFF, v >> 8
+    return framebuf.FrameBuffer(buf, w, h, framebuf.RGB565)
+
+
 def main():
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     scale = 2
@@ -59,7 +83,15 @@ def main():
     ui.set_grid(False)
     ui.set_mqtt(True)
     ui.set_weather("partlycloudy", 11.2)
-    if "--anim" in sys.argv:
+    if "--kira" in sys.argv:
+        src = sys.argv[sys.argv.index("--kira") + 1]
+        args = [a for a in args if a != src]
+        out = args[0] if args else str(ROOT / "preview.png")
+        ui.set_battery(64, charging=False, volts=52.4)
+        ui.set_warning(None)
+        ui.set_picture(kira_tile(src, ui))
+        ui.animate(0)
+    elif "--anim" in sys.argv:
         ui.set_battery(64, charging=False, volts=52.4)
         ui.set_warning(None)
         ui.animate(int(sys.argv[sys.argv.index("--anim") + 1]) if sys.argv[-1].isdigit() else 2400)

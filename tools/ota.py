@@ -7,6 +7,7 @@ Usage:
   tools/ota.py romfs              build romfs/ into an image, upload, reboot
   tools/ota.py put LOCAL REMOTE   upload one file (e.g. secrets.py /secrets.py)
   tools/ota.py reset
+  tools/ota.py shot [out.png]      screenshot of the real screen (live framebuffer, 2x)
 
 Host and token come from the local secrets.py (OTA_HOST, OTA_TOKEN); OTA_HOST
 defaults to picodvi.local. Firmware (.uf2) still needs USB.
@@ -102,6 +103,26 @@ def cmd_romfs():
     cmd_reset()
 
 
+def cmd_shot(out):
+    """Screenshot of the real screen (GET /fb) -> PNG at 2x (the panel shows 800x480)."""
+    from PIL import Image
+    c = http.client.HTTPConnection(HOST, PORT, timeout=30)
+    c.request("GET", "/fb", headers={"X-Token": TOKEN})
+    r = c.getresponse()
+    data = r.read()
+    c.close()
+    if r.status != 200:
+        sys.exit(f"GET /fb: {r.status}")
+    w, h = map(int, r.getheader("X-Size").split("x"))
+    if len(data) != w * h * 2:
+        sys.exit(f"GET /fb: {len(data)} bytes, expected RGB565 {w}x{h}")
+    img = Image.frombytes("RGB", (w, h), bytes(
+        v for i in range(0, len(data), 2) for c in [data[i] | data[i + 1] << 8]
+        for v in (((c >> 11) & 31) * 255 // 31, ((c >> 5) & 63) * 255 // 63, (c & 31) * 255 // 31)))
+    img.resize((w * 2, h * 2), Image.NEAREST).save(out)
+    print(out)
+
+
 def cmd_reset():
     request("POST", "/reset")
     print("device is rebooting")
@@ -120,6 +141,8 @@ def main():
         put(args[1], args[2])
     elif cmd == "reset":
         cmd_reset()
+    elif cmd == "shot":
+        cmd_shot(args[1] if len(args) > 1 else "shot.png")
     else:
         sys.exit(__doc__)
 

@@ -7,6 +7,7 @@
 #   DELETE /fs/<path>
 #   PUT    /romfs           body = ROMFS image (mpremote romfs build format)
 #   POST   /reset           reboot (also needed after /romfs)
+#   GET    /fb              the live framebuffer (W*H pixels, picodvi.FORMAT), for screenshots
 #
 # Host side: tools/ota.py. The MicroPython firmware itself is not updated here.
 import asyncio
@@ -178,6 +179,16 @@ async def _handle(reader, writer):
             busy = True  # stays set: the device must be reset afterwards
             code, res = await _put_romfs(reader, length)
             await _respond(writer, "%d %s" % (code, "OK" if code == 200 else "Error"), res)
+        elif method == "GET" and path == "/fb":
+            import picodvi
+            w, h = picodvi.size()
+            writer.write(b"HTTP/1.0 200 OK\r\nContent-Type: application/octet-stream\r\nX-Size: %dx%d\r\n"
+                         b"Content-Length: %d\r\nConnection: close\r\n\r\n" % (w, h, len(picodvi.framebuffer())))
+            await writer.drain()
+            fb = memoryview(picodvi.framebuffer())
+            for i in range(0, len(fb), 4096):  # in pieces: the whole 192 KB doesn't fit in free RAM
+                writer.write(bytes(fb[i:i + 4096]))
+                await writer.drain()
         elif method == "POST" and path == "/reset":
             await _respond(writer, "200 OK", {"reset": True})
             await writer.wait_closed() if hasattr(writer, "wait_closed") else None

@@ -28,6 +28,13 @@ class FrameBuffer:
             i = 2 * (yy * self.w + x0)
             self.buf[i:i + len(row)] = row
 
+    def blit(self, src, x, y, key=-1):
+        for yy in range(src.h):
+            for xx in range(src.w):
+                c = src.pixel(xx, yy)
+                if c != key:
+                    self.pixel(x + xx, y + yy, c)
+
     def fill(self, c):
         self.fill_rect(0, 0, self.w, self.h, c)
 

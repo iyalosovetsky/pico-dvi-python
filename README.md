@@ -11,7 +11,7 @@ MicroPython v1.29.0 для Raspberry Pi Pico 2 W (RP2350) і Pico W (RP2040) з 
 | `picodvi/` | C-модуль `picodvi` + вендорна копія `libdvi` з [Wren6991/PicoDVI](https://github.com/Wren6991/PicoDVI) (commit `dccd738`, BSD-3) з патчами під MicroPython |
 | `boards/PICO2_W_DVI/` | Конфіг Pico 2 W (копія `RPI_PICO2_W` + хук soft-reset, 4 КБ C-heap, без `_thread`) |
 | `boards/PICO_W_DVI/` | Те саме для Pico W |
-| `device/` | Дашборд: `main.py`, `config.py` + `lib/` (display, screen, tz, net, ha, ha_rest, weather, ota) |
+| `device/` | Дашборд: `main.py`, `config.py` + `lib/` (display, screen, tz, net, ha, ha_rest, weather, ota, kira) |
 | `case/` | Корпус: FreeCAD-макрос, `.FCStd`, STL для друку, STEP |
 | `romfs/` | Згенеровані шрифти `.fnt` і піктограми MDI (ROMFS, `tools/mkassets.py`) |
 | `tools/` | `ota.py` (оновлення по Wi-Fi), `mkassets.py` (TTF/MDI → `.fnt`, погодні піктограми → `.pim`), `wxicons.py`, `preview.py` (рендер екрана в PNG на ПК), `hoststub/` |
@@ -45,7 +45,7 @@ python3 tools/preview.py preview.png      # той самий код екран�
 
 Після першої заливки через USB код і ROMFS оновлюються по Wi-Fi (`device/lib/ota.py`,
 HTTP на порту 8080, кожен запит з токеном). У `secrets.py` (локально й на пристрої):
-`OTA_TOKEN = "..."` і `OTA_HOST = "<IP плати>"` (краще закріпити IP у DHCP роутера).
+`OTA_TOKEN = "..."` і `OTA_HOST = "picodvi.lan"` (статична оренда на роутері з `dns=picodvi`, з 2026-12-20).
 
 ```bash
 ./ota.sh info          # файли на пристрої (sha256), вільна RAM/flash
@@ -53,6 +53,7 @@ HTTP на порту 8080, кожен запит з токеном). У `secrets
 ./ota.sh romfs         # залити romfs/ (~5 с), перезапуск; ./ota.sh assets — ще й перегенерувати
 ./ota.sh all           # ассети + ROMFS + код
 ./ota.sh put secrets.py /secrets.py
+./ota.sh shot shot.png # знімок справжнього екрана (живий кадровий буфер, 800×480)
 ```
 
 `ota.sh` — обгортка над `tools/ota.py` (запускає його з `python3 -I`, бо локальний
@@ -98,6 +99,16 @@ mqtt_statestream:
 - Без попередження там по черзі (по 20 с) анімації, що рахуються на C: фрактал Жюліа,
   плазма, лавова лампа, хвилі, «квітка»-калейдоскоп (`picodvi.julia`, `picodvi.effect`).
 - Батарея: SOC, а нижче 53 В — ще й напруга.
+
+### Картинка з екрана Кіри
+
+Коли голосова помічниця Кіра (репозиторій `house-voice`) показує на своєму екрані картинку — «намалюй», обкладинку
+музики чи радіо, картку книжки, галерею, — та сама картинка стоїть у правій плитці замість анімації (з попередженням
+про негоду чи «Сонцем» — по черзі). `device/lib/kira.py` раз на 2 с питає місток Кіри на zen4
+`GET /api/screen/tile` (92 × 96, кути округлені вже там, RGB565; 304 — не змінилась, 204 — картинки немає) і малює її
+`framebuf.blit`. У `secrets.py`: `KIRA_BRIDGE = "http://zen4.lan:8790"`, `KIRA_AUTH = "Bearer <токен містка>"`;
+місток пускає лише дозволені адреси (`BRIDGE_ALLOW_IPS=…,picodvi.lan`). Без `KIRA_BRIDGE` плитка як раніше.
+Перегляд на ПК: `python3 tools/preview.py out.png --kira картинка.png`.
 
 Пристрій публікує `picodvi/status` = `online`/`offline` (last will). MQTT-клієнт — `umqtt.simple`
 (вшитий у прошивку).
