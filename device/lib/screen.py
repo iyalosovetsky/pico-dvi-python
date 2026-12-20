@@ -50,7 +50,7 @@ class Dashboard:
         self._solar = None  # (watts, today kWh) while the panels generate, else None
         self._right = None  # what the right slot shows now (key), see _right_mode()
         self._anim_right = config.ANIM_RIGHT
-        self._pic = None  # picture from Kira's screen for the right slot (framebuf, see kira.py)
+        self._pic = None  # mirror of Kira's screen for the right slot (framebuf, see kira.py)
         self._pic_n = 0  # bumped on every new picture, part of the right slot key
 
         self.PAL_SKY = make_palette(rgb, ((20, 24, 70), (64, 40, 160), (190, 70, 200),
@@ -152,18 +152,18 @@ class Dashboard:
     PIC_W, PIC_H, PIC_R = SIDE_W - 8, 96, 14
 
     def set_picture(self, fb):
-        """Picture shown on Kira's screen (PIC_W x PIC_H framebuf, corners already
-        rounded on the BG colour), or None. Replaces the animation; alternates with
-        the warning / solar tile."""
+        """Mirror of Kira's screen (PIC_W x PIC_H framebuf, corners already rounded
+        on the BG colour) while it shows anything but the screensaver, or None.
+        While set it owns the right slot: warning / solar / animation wait."""
         self._pic = fb
         self._pic_n += 1
 
     def _right_mode(self, t_ms):
-        """Key of what the right slot should show: warning, solar and Kira's
-        picture alternate."""
-        items = []
+        """Key of what the right slot should show: Kira's screen while it is not on
+        the screensaver, otherwise warning and solar alternate, otherwise the animation."""
         if self._pic is not None:
-            items.append(("pic", self._pic_n))
+            return ("pic", self._pic_n)
+        items = []
         w = self._warn
         if w:
             items.append(("warn", w["icon"], w["title"], w["detail"], w["when"]))

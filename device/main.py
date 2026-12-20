@@ -168,4 +168,18 @@ async def main():
     await asyncio.gather(*tasks)
 
 
-asyncio.run(main())
+try:
+    asyncio.run(main())
+except Exception as e:  # not KeyboardInterrupt: Ctrl-C over USB still gets the REPL
+    # a dead dashboard is a frozen picture (DVI runs on core1) and no OTA:
+    # keep the traceback (./ota.sh cat /crash.txt) and start again
+    import machine
+    sys.print_exception(e)
+    try:
+        with open("/crash.txt", "w") as f:
+            f.write("%d\n" % time.time())
+            sys.print_exception(e, f)
+    except OSError:
+        pass
+    time.sleep(3)
+    machine.reset()

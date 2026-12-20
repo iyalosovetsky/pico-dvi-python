@@ -7,6 +7,7 @@ Usage:
   tools/ota.py romfs              build romfs/ into an image, upload, reboot
   tools/ota.py put LOCAL REMOTE   upload one file (e.g. secrets.py /secrets.py)
   tools/ota.py reset
+  tools/ota.py cat /crash.txt      print a file from the device
   tools/ota.py shot [out.png]      screenshot of the real screen (live framebuffer, 2x)
 
 Host and token come from the local secrets.py (OTA_HOST, OTA_TOKEN); OTA_HOST
@@ -123,6 +124,17 @@ def cmd_shot(out):
     print(out)
 
 
+def cmd_cat(path):
+    c = http.client.HTTPConnection(HOST, PORT, timeout=30)
+    c.request("GET", "/fs" + path, headers={"X-Token": TOKEN})
+    r = c.getresponse()
+    data = r.read()
+    c.close()
+    if r.status != 200:
+        sys.exit(f"GET /fs{path}: {r.status} {data[:200]!r}")
+    sys.stdout.write(data.decode(errors="replace"))
+
+
 def cmd_reset():
     request("POST", "/reset")
     print("device is rebooting")
@@ -141,6 +153,8 @@ def main():
         put(args[1], args[2])
     elif cmd == "reset":
         cmd_reset()
+    elif cmd == "cat" and len(args) == 2:
+        cmd_cat(args[1])
     elif cmd == "shot":
         cmd_shot(args[1] if len(args) > 1 else "shot.png")
     else:
