@@ -1,5 +1,7 @@
 # Dashboard layout for 400x240: date + status bar; weather now | clock | warning;
-# three sensor tiles.
+# three sensor tiles. While Kira's bridge has a screen event (kira.py: a conversation,
+# a number card, a bot message, a picture, the cover of what plays) the top band
+# (weather | clock | right slot) shows it instead, until the event is over.
 import array
 import math
 
@@ -50,8 +52,12 @@ class Dashboard:
         self._solar = None  # (watts, today kWh) while the panels generate, else None
         self._right = None  # what the right slot shows now (key), see _right_mode()
         self._anim_right = config.ANIM_RIGHT
-        self._pic = None  # mirror of Kira's screen for the right slot (framebuf, see kira.py)
-        self._pic_n = 0  # bumped on every new picture, part of the right slot key
+        self._ev = None  # Kira's bridge screen event (dict, see kira.py) shown in the top band
+        self._ev_fb = None  # its picture (framebuf IMG_W x IMG_H) or None
+        self._ev_n = 0  # bumped on every new event
+        self._band = None  # what the band shows now: (event number, page)
+        self._band_lines = None  # wrapped text of the current event
+        self._wx_args = (None, None)  # last set_weather() args, to redraw after an event
 
         self.PAL_SKY = make_palette(rgb, ((20, 24, 70), (64, 40, 160), (190, 70, 200),
                                           (255, 140, 120), (80, 200, 255), (30, 90, 200)))
@@ -126,6 +132,9 @@ class Dashboard:
 
     def set_weather(self, icon, temp):
         """icon: weather.icon_for() name or None; temp in °C or None."""
+        self._wx_args = (icon, temp)
+        if self._ev is not None:
+            return
         key = (icon, None if temp is None else round(temp))
         if key == self._wx:
             return
@@ -148,21 +157,9 @@ class Dashboard:
         elif self._solar is not None or watts >= config.PV_SHOW_W:
             self._solar = (watts, today_kwh)
 
-    # the right slot's picture area (animations use the same box and corner radius)
-    PIC_W, PIC_H, PIC_R = SIDE_W - 8, 96, 14
-
-    def set_picture(self, fb):
-        """Mirror of Kira's screen (PIC_W x PIC_H framebuf, corners already rounded
-        on the BG colour) while it shows anything but the screensaver, or None.
-        While set it owns the right slot: warning / solar / animation wait."""
-        self._pic = fb
-        self._pic_n += 1
-
     def _right_mode(self, t_ms):
-        """Key of what the right slot should show: Kira's screen while it is not on
-        the screensaver, otherwise warning and solar alternate, otherwise the animation."""
-        if self._pic is not None:
-            return ("pic", self._pic_n)
+        """Key of what the right slot should show: warning and solar alternate,
+        otherwise the animation."""
         items = []
         w = self._warn
         if w:
@@ -184,9 +181,7 @@ class Dashboard:
         x0 = d.w - self.SIDE_W
         cx = x0 + self.SIDE_W // 2
         d.fill_rect(x0, 38, self.SIDE_W, 104, self.BG)
-        if mode[0] == "pic":
-            d.fb.blit(self._pic, x0 + 4, 40)
-        elif mode[0] == "warn":
+        if mode[0] == "warn":
             _, icon, title, detail, when = mode
             d.image("wx/%s_44.pim" % icon, cx - 22, 40)
             d.text("ui16", title, cx, 86, self.AMBER, self.BG, "c")
@@ -216,6 +211,8 @@ class Dashboard:
             d.fill_rect(12, 6, self._date_w, 26, self.BG)
             self._date_w = d.text("ui20", date[0].upper() + date[1:], 12, 8, self.DIM, self.BG)
 
+        if self._ev is not None:
+            return  # the band shows Kira's event instead of the clock
         minute = (t[3], t[4]) if synced else None
         if minute != self._minute or self._clock_box is None:
             self._minute = minute
@@ -283,6 +280,9 @@ class Dashboard:
     def animate(self, t_ms):
         """Right slot: redraws the warning / solar tile when it changes, otherwise
         draws one animation frame."""
+        if self._ev is not None:
+            self._draw_band(t_ms)
+            return
         mode = self._right_mode(t_ms)
         if mode != self._right:
             self._right = mode
@@ -301,6 +301,156 @@ class Dashboard:
             # 1 plasma, 2 lava lamp, 3 ripples, 4 bloom (own colours)
             pal = (self.PAL_PLASMA, self.PAL_LAVA, self.PAL_OCEAN, self.PAL_PLASMA)[kind - 1]
             picodvi.effect(kind - 1, x0, y0, w, h, t_ms, pal, 14)
+
+    # --- Kira's screen event in the top band (kira.py) ----------------------
+    BAND_Y, BAND_H = 38, 106
+    IMG_W, IMG_H, IMG_R = 89, 104, 10
+    PAGE_MS = 5000
+    WX_ICONS = ("sunny", "clear-night", "partlycloudy", "partlycloudy-night", "cloudy", "fog",
+                "rainy", "pouring", "snowy", "snowy-rainy", "hail", "lightning",
+                "lightning-rainy", "windy", "windy-variant", "exceptional")
+
+    def set_event(self, ev, fb=None):
+        """ev: the bridge's event dict (kind, head, text, card, phase) or None;
+        fb: its picture (IMG_W x IMG_H framebuf, corners rounded on BG) or None."""
+        self._ev = ev
+        self._ev_fb = fb
+        self._ev_n += 1
+        self._band = None
+        self._band_lines = None
+        if ev is None:
+            # back to our own band: weather, clock, right slot
+            self.d.fill_rect(0, self.BAND_Y, self.d.w, self.BAND_H, self.BG)
+            self._wx = None
+            self._minute = None
+            self._clock_box = None
+            self._colon = None
+            self._right = None
+            self.set_weather(*self._wx_args)
+
+    def _wrap(self, font, text, width):
+        d = self.d
+        lines = []
+        for para in text.split("\n"):
+            line = ""
+            for word in para.split(" "):
+                cand = word if not line else line + " " + word
+                if d.text_width(font, cand) <= width:
+                    line = cand
+                    continue
+                if line:
+                    lines.append(line)
+                while d.text_width(font, word) > width:  # a word longer than the line
+                    n = len(word)
+                    while n > 1 and d.text_width(font, word[:n]) > width:
+                        n -= 1
+                    lines.append(word[:n])
+                    word = word[n:]
+                line = word
+            if line:
+                lines.append(line)
+        return lines
+
+    def _fit(self, font, text, width):
+        d = self.d
+        if d.text_width(font, text) <= width:
+            return text
+        while text and d.text_width(font, text + "…") > width:
+            text = text[:-1]
+        return text.rstrip() + "…"
+
+    def _card_icon(self, icon, x, y):
+        d = self.d
+        if icon in self.WX_ICONS:
+            d.image("wx/%s_56.pim" % icon, x, y)
+            return
+        name, c = {"temperature": ("thermometer", self.AMBER), "humidity": ("water-percent", self.ACCENT),
+                   "battery": ("battery", self.GREEN), "voltage": ("flash", self.YELLOW),
+                   "power": ("flash", self.YELLOW), "energy": ("lightning-bolt", self.YELLOW),
+                   "co2": ("molecule-co2", self.GREEN), "time": ("clock-outline", self.ACCENT),
+                   }.get(icon, ("information-outline", self.DIM))
+        d.icon(name, 48, x + 4, y + 4, c)
+
+    def _draw_band(self, t_ms):
+        ev, d = self._ev, self.d
+        kind = ev.get("kind")
+        phase = ev.get("phase")
+        x0 = 8 + self.IMG_W + 12 if self._ev_fb is not None else 8
+        width = d.w - x0 - 8
+        card = ev.get("card") if kind == "talk" else None
+        head = ev.get("head") or ""
+        text = ev.get("text") or ""
+        if self._band_lines is None:
+            if card:
+                self._band_lines = self._wrap("ui16", text, d.w - 216 - 8)
+            elif kind == "talk" and phase != "reply":
+                self._band_lines = self._wrap("ui20", "«%s»" % head, width) if head else []
+            else:
+                self._band_lines = self._wrap("ui20", text, width)
+        lines = self._band_lines
+        per = 5 if card else 3
+        pages = max(1, (len(lines) + per - 1) // per)
+        page = (t_ms // self.PAGE_MS) % pages
+        key = (self._ev_n, page)
+        if key == self._band:
+            return
+        first = self._band is None or self._band[0] != self._ev_n
+        self._band = key
+        y0 = self.BAND_Y
+        if first:
+            d.fill_rect(0, y0, d.w, self.BAND_H, self.BG)
+            if self._ev_fb is not None:
+                d.fb.blit(self._ev_fb, 8, y0)
+
+        if kind == "talk" and phase == "listening":
+            if first:
+                d.icon("microphone", 48, 24, y0 + 26, self.ACCENT)
+                d.text("val36", text or "Слухаю…", 88, y0 + 32, self.FG)
+            return
+
+        if card:
+            # the number card on the left, the reply in small text on the right (paged)
+            if first:
+                self._card_icon(card.get("icon", ""), 8, y0 + 6)
+                vx = 72
+                vx += d.text("val36", card.get("value", ""), vx, y0 + 8, self.FG) + 3
+                d.text("ui16", card.get("unit", ""), vx, y0 + 25, self.DIM)
+                d.text("ui16", self._fit("ui16", card.get("caption", ""), 140), 72, y0 + 54, self.DIM)
+                if head:
+                    d.text("ui16", self._fit("ui16", "«%s»" % head, 200), 8, y0 + 84, self.FAINT)
+            else:
+                d.fill_rect(216, y0, d.w - 216, self.BAND_H, self.BG)
+            lh = d.line_height("ui16")
+            for i, ln in enumerate(lines[page * per:(page + 1) * per]):
+                d.text("ui16", ln, 216, y0 + 2 + i * lh, self.FG)
+            return
+
+        if not first:
+            d.fill_rect(x0, y0 + 26, d.w - x0, self.BAND_H - 26, self.BG)
+        if first:
+            icon = {"message": "message-text", "picture": "palette", "gallery": "image",
+                    "talk": "robot-happy-outline"}.get(kind)
+            if kind == "media":
+                icon = "book-open-variant" if head == "Кіра читає" else "music"
+            hx = x0
+            if icon:
+                d.icon(icon, 24, x0, y0 + 1, self.ACCENT)
+                hx += 30
+            if kind == "talk" and phase != "reply":
+                htxt = text  # "Думаю…"; the question goes below in big letters
+            elif kind == "talk":
+                htxt = "«%s»" % head if head else ""
+            else:
+                htxt = head
+            d.text("ui16", self._fit("ui16", htxt, d.w - hx - 48), hx, y0 + 5, self.DIM)
+        lh = d.line_height("ui20")
+        for i, ln in enumerate(lines[page * per:(page + 1) * per]):
+            if i == per - 1 and page < pages - 1:
+                ln = self._fit("ui20", ln + " …", width)
+            d.text("ui20", ln, x0, y0 + 30 + i * lh, self.FG)
+        d.fill_rect(d.w - 48, y0 + 2, 40, 20, self.BG)
+        if pages > 1:
+            d.text("ui16", "%d/%d" % (page + 1, pages), d.w - 8, y0 + 5, self.FAINT, -1, "r")
 
     def set_voltage(self, volts, charging=None):
         if volts is None:

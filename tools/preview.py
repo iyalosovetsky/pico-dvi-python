@@ -3,8 +3,9 @@
 
 Usage: tools/preview.py [out.png] [--scale N]
 Shows: clock 14:37:24 on 2026-10-17, battery 76 %, discharging 1840 W, load 612 W, no grid.
---kira <image>: that image in the right slot, as the picture from Kira's screen
-(scaled and rounded like the bridge does it, house-voice bridge/screen.py).
+--event <kind> [--img <image>]: a screen event of Kira's bridge in the top band
+(kind: listening, thinking, reply, card, message, picture, media; the picture scaled
+and rounded like the bridge does it, house-voice bridge/screen.py).
 """
 import os
 import sys
@@ -41,11 +42,11 @@ def to_png(path, scale):
     img.save(path)
 
 
-def kira_tile(path, ui):
+def kira_image(path, ui):
     """The picture as bridge/screen.py serves it: fitted, rounded corners on BG."""
     from PIL import ImageDraw
     import framebuf
-    w, h, r = ui.PIC_W, ui.PIC_H, ui.PIC_R
+    w, h, r = ui.IMG_W, ui.IMG_H, ui.IMG_R
     img = Image.open(path).convert("RGB")
     img = img.resize((240, 280), Image.LANCZOS)  # what Kira's screen shows
     k = min(w / 240, h / 280)
@@ -61,6 +62,22 @@ def kira_tile(path, ui):
         v = ((rr >> 3) << 11) | ((gg >> 2) << 5) | (bb >> 3)
         buf[2 * i], buf[2 * i + 1] = v & 0xFF, v >> 8
     return framebuf.FrameBuffer(buf, w, h, framebuf.RGB565)
+
+
+EVENTS = {
+    "listening": {"kind": "talk", "phase": "listening", "head": "", "text": "Слухаю…"},
+    "thinking": {"kind": "talk", "phase": "thinking", "head": "Яка буде погода завтра вранці?", "text": "Думаю…"},
+    "reply": {"kind": "talk", "phase": "reply", "head": "Яка буде погода завтра вранці?",
+              "text": "Завтра вранці хмарно, близько мінус двох, вітер північно-західний, до восьми метрів за "
+                      "секунду. Опадів не очікується, а вдень розпогодиться й потеплішає до плюс одного."},
+    "card": {"kind": "talk", "phase": "reply", "head": "Скільки надворі?",
+             "text": "Надворі мінус чотири, хмарно.",
+             "card": {"value": "-4", "unit": "°C", "icon": "cloudy", "caption": "надворі"}},
+    "message": {"kind": "message", "head": "Повідомлення",
+                "text": "Пральна машина закінчила прання. Не забудь розвісити речі."},
+    "picture": {"kind": "picture", "head": "Намалювала", "text": "Намалюй кота-космонавта на шматку піци"},
+    "media": {"kind": "media", "head": "Океан Ельзи", "text": "Без бою"},
+}
 
 
 def main():
@@ -83,13 +100,17 @@ def main():
     ui.set_grid(False)
     ui.set_mqtt(True)
     ui.set_weather("partlycloudy", 11.2)
-    if "--kira" in sys.argv:
-        src = sys.argv[sys.argv.index("--kira") + 1]
-        args = [a for a in args if a != src]
+    if "--event" in sys.argv:
+        kind = sys.argv[sys.argv.index("--event") + 1]
+        args = [a for a in args if a != kind]
+        fb = None
+        if "--img" in sys.argv:
+            src = sys.argv[sys.argv.index("--img") + 1]
+            args = [a for a in args if a != src]
+            fb = kira_image(src, ui)
         out = args[0] if args else str(ROOT / "preview.png")
         ui.set_battery(64, charging=False, volts=52.4)
-        ui.set_warning(None)
-        ui.set_picture(kira_tile(src, ui))
+        ui.set_event(EVENTS[kind], fb)
         ui.animate(0)
     elif "--anim" in sys.argv:
         ui.set_battery(64, charging=False, volts=52.4)

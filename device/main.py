@@ -153,9 +153,9 @@ async def main():
                 config.PV_POWER, config.PV_TODAY)
     tasks = [clock_task(), network_task(), anim_task(), ota.serve()]
     if getattr(secrets, "KIRA_BRIDGE", None) and picodvi.FORMAT == framebuf.RGB565:
-        # picture from Kira's screen in the right slot (house-voice bridge)
-        from kira import KiraPicture
-        tasks.append(KiraPicture(ui.PIC_W, ui.PIC_H, ui.PIC_R, (14, 17, 22), ui.set_picture).run())
+        # screen events of Kira's bridge (house-voice) in the top band
+        from kira import KiraEvents
+        tasks.append(KiraEvents(ui.IMG_W, ui.IMG_H, ui.IMG_R, (14, 17, 22), ui.set_event).run())
     if getattr(secrets, "HA_TOKEN", None):
         # REST API with a long-lived token: works without any HA configuration
         from ha_rest import HomeAssistantREST

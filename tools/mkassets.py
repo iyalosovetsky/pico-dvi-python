@@ -26,8 +26,9 @@ MDI_CSS = CACHE / "materialdesignicons.css"
 
 LATIN = "".join(chr(c) for c in range(0x20, 0x7F))
 UKR = "АБВГҐДЕЄЖЗИІЇЙКЛМНОПРСТУФХЦЧШЩЬЮЯабвгґдеєжзиіїйклмнопрстуфхцчшщьюя'’"
+RUS = "ЁЫЭЪёыэъ"  # Kira's bot sometimes quotes Russian titles
 EXTRA = "°·–—…«»№"
-TEXT = LATIN + UKR + EXTRA
+TEXT = LATIN + UKR + RUS + EXTRA
 VALUE = "0123456789 .,:-+−%°/kKMWVAhmsгодкВтАч" + "—"
 
 # name, size px, weight, charset
@@ -53,6 +54,9 @@ ICONS = [
     "wifi-strength-2", "wifi-strength-3", "wifi-strength-4",
     "thermometer", "water-percent", "home", "information-outline", "alert",
     "bell", "message-text", "lan-disconnect", "help-circle-outline",
+    # events from Kira's bridge (kira.py): listening, music, radio, book, picture, number cards
+    "microphone", "music", "radio", "book-open-variant", "image", "palette", "molecule-co2",
+    "robot-happy-outline",
 ]
 ICON_SIZES = (24, 48)
 
