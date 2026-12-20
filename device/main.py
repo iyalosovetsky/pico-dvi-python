@@ -115,7 +115,7 @@ async def anim_task():
 
 
 async def weather_task(ha):
-    hourly, sun, next_fetch = None, None, 0
+    warn, next_fetch = None, 0
     while True:
         if ota.busy:
             await asyncio.sleep(1)
@@ -125,30 +125,20 @@ async def weather_task(ha):
                 st = ha.get_state(config.WEATHER)
                 sun_st = ha.get_state(config.SUN)
                 sun = sun_st["attributes"] if sun_st else None
-                hourly = None  # free the old forecast before parsing the new one
-                gc.collect()
-                hourly = ha.forecast(config.WEATHER, "hourly")
-                # keep only what the warning logic needs
-                hourly = [{k: f.get(k) for k in ("datetime", "condition", "precipitation",
-                                                 "wind_speed", "wind_gust_speed")}
-                          for f in hourly[:config.WARN_HOURS + 1]] if hourly else None
-                gc.collect()
+                # bad weather ahead: computed by Home Assistant (weather.WARNING_SENSOR)
+                warn = weather.warning_from(ha.get_state(weather.WARNING_SENSOR))
                 if st:
                     night = weather.is_night(time.time(), sun)
                     ui.set_weather(weather.icon_for(st["state"], night),
                                    st["attributes"].get("temperature"))
                 next_fetch = time.ticks_add(time.ticks_ms(), config.WEATHER_REFRESH_S * 1000)
             except (OSError, ValueError, KeyError, MemoryError) as e:
-                # MemoryError: the forecast did not fit the fragmented heap (2026-12-20 it rebooted
-                # the dashboard) -- free what we can and try again in a minute
-                hourly = None
                 gc.collect()
                 print("weather:", repr(e))
                 next_fetch = time.ticks_add(time.ticks_ms(), 60 * 1000)
-        if state["synced"] and hourly is not None:
-            ui.set_warning(weather.find_warning(hourly, time.time()))
-        # retry quickly until the first forecast arrives, then once a minute
-        await asyncio.sleep(60 if hourly is not None else 5)
+        if state["synced"]:
+            ui.set_warning(weather.current_warning(warn, time.time()))
+        await asyncio.sleep(30)
 
 
 async def main():

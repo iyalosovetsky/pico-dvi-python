@@ -147,7 +147,7 @@ class Dashboard:
             d.text("val36", "%d°" % round(temp), self.SIDE_W // 2 + 4, 96, self.FG, self.BG, "c")
 
     def set_warning(self, w):
-        """w: weather.find_warning() dict or None. Drawn by the right slot."""
+        """w: weather.current_warning() dict or None. Drawn by the right slot."""
         self._warn = w
 
     def set_solar(self, watts, today_kwh=None):

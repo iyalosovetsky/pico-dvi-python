@@ -1,5 +1,8 @@
-# Weather helpers: icon choice and "bad weather ahead" detection from a Home
-# Assistant weather entity (weather.get_forecasts hourly data).
+# Weather helpers: icon choice and the "bad weather ahead" warning. The warning is
+# computed by Home Assistant itself (sensor.weather_warning, homeassistant-config
+# packages/weather_warning.yaml, from the hourly forecast with the thresholds that used
+# to live here): we read one small state instead of the whole forecast (~9 KB, which
+# ran the heap out of memory, 2026-12-20).
 import time
 
 import config
@@ -44,45 +47,25 @@ def is_night(utc, sun):
     return not (rise <= t < sett) if rise < sett else (sett <= t < rise)
 
 
-def _hazard(f):
-    """Returns (icon condition, title, detail) if this forecast hour is bad weather."""
-    c = f.get("condition")
-    p = f.get("precipitation") or 0
-    wind = max(f.get("wind_gust_speed") or 0, f.get("wind_speed") or 0)
-    if c in ("lightning", "lightning-rainy"):
-        return c, "Гроза", "%s мм/год" % _mm(p) if p else ""
-    if c == "hail":
-        return c, "Град", ""
-    if c == "exceptional":
-        return c, "Небезпечно", ""
-    if c in ("snowy", "snowy-rainy") and p >= config.WARN_SNOW_MM_H:
-        return c, LABELS[c], "%s мм/год" % _mm(p)
-    if c == "pouring" or p >= config.WARN_RAIN_MM_H:
-        heavy = c == "pouring" or p >= 2 * config.WARN_RAIN_MM_H
-        return ("pouring" if heavy else "rainy"), ("Злива" if heavy else "Дощ"), "%s мм/год" % _mm(p)
-    if wind >= config.WARN_WIND_KMH:
-        return "windy", "Шквал" if wind >= 1.4 * config.WARN_WIND_KMH else "Вітер", "%d км/год" % round(wind)
-    return None
+WARNING_SENSOR = "sensor.weather_warning"
 
 
-def _mm(p):
-    return ("%.1f" % p).replace(".", ",").replace(",0", "")
+def warning_from(st):
+    """sensor.weather_warning state object -> {"icon", "title", "detail", "at"} or None."""
+    if not st or st.get("state") in (None, "немає", "unavailable", "unknown"):
+        return None
+    a = st.get("attributes") or {}
+    try:
+        at = parse_iso_utc(a["at"])
+    except (KeyError, TypeError, ValueError, IndexError):
+        return None
+    return {"icon": a.get("icon_name") or "exceptional", "title": st["state"],
+            "detail": a.get("detail") or "", "at": at}
 
 
-def find_warning(hourly, now_utc):
-    """First bad-weather hour within WARN_HOURS. Returns dict or None:
-    {"icon": condition, "title": "Дощ", "detail": "5 мм/год", "when": "о 15:00" / "зараз"}"""
-    horizon = now_utc + config.WARN_HOURS * 3600
-    for f in hourly or ():
-        try:
-            t = parse_iso_utc(f["datetime"])
-        except (KeyError, ValueError):
-            continue
-        if t + 3600 <= now_utc or t > horizon:
-            continue
-        hz = _hazard(f)
-        if hz:
-            lt = tz.localtime(t)
-            when = "зараз" if t <= now_utc else "о %02d:00" % lt[3]
-            return {"icon": hz[0], "title": hz[1], "detail": hz[2], "when": when}
-    return None
+def current_warning(w, now_utc):
+    """The warning as the right slot shows it now ("зараз" / "о 15:00"), None once its hour is over."""
+    if not w or w["at"] + 3600 <= now_utc:
+        return None
+    when = "зараз" if w["at"] <= now_utc else "о %02d:00" % tz.localtime(w["at"])[3]
+    return {"icon": w["icon"], "title": w["title"], "detail": w["detail"], "when": when}
